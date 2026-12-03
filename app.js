@@ -254,7 +254,8 @@ async function analyzeChaptersAI(){
 async function switchAnalyzedToChapterMode(){
  if(!editing)return toast('Hãy lưu bài viết trước khi chuyển kết quả thành chương');
  if(!aiChapterDrafts.length)return toast('Chưa có kết quả phân tích để chuyển');
- setPostType('chapter');
+ window.postDraft.content_mode='chapter';window.postDraft.post_type='chapter';
+ $('#normalMode')?.classList.remove('active');$('#chapterMode')?.classList.add('active');$('#chapterManager')?.classList.remove('hidden');
  await loadChapterManager();
  const host=$('#chapterList');if(!host)return;
  const preview=document.createElement('section');preview.id='analyzedChapterDrafts';preview.className='form-card';preview.style.marginTop='14px';
