@@ -37,6 +37,7 @@
 - CMS rich text is sanitized with DOMPurify.
 - Reader image URLs are restricted to HTTPS; audio links are restricted to HTTPS YouTube hosts.
 - CMS image URLs are restricted to HTTPS; audio URLs must use supported YouTube hosts.
+- CMS login page is marked noindex/nofollow; authentication and RLS remain the actual access controls.
 - CMS API Tokens remains disabled until a server-side issuance/revocation service is implemented.
 - The AI chapter analyzer exists in the repository but is not deployed as a Supabase Edge Function; the connected project currently has zero deployed Edge Functions.
 - Ad-slot code is stored in Supabase but is not executed by the reader. The CMS UI now states this explicitly.
