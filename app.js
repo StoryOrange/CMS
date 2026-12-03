@@ -201,24 +201,24 @@ function splitChaptersFast(){
  panel.innerHTML='<div class="ai-chapter-result"><div class="row between"><div><b>Đã tách nhanh '+aiChapterDrafts.length+' chương</b><p class="hint">Tách tại trình duyệt, không cần AI. Kiểm tra tiêu đề và nội dung trước khi lưu.</p></div><span class="pill success">Sẵn sàng lưu</span></div>'+aiChapterDrafts.map((c,i)=>'<details class="ai-chapter-item" '+(i===0?'open':'')+'><summary><b>Chương '+(i+1)+': '+esc(c.title)+'</b><span class="hint"> · '+c.content.length.toLocaleString('vi-VN')+' ký tự</span></summary><label>TIÊU ĐỀ</label><input id="aiChapterTitle-'+i+'" value="'+esc(c.title)+'"><label>NỘI DUNG</label><textarea id="aiChapterContent-'+i+'" rows="7">'+esc(c.content)+'</textarea></details>').join('')+'<div class="row between" style="margin-top:14px;flex-wrap:wrap"><span class="hint">Khi lưu, chương sẽ được đặt trạng thái Đã xuất bản.</span><button class="primary" onclick="saveAIChapters()">Lưu & xuất bản '+aiChapterDrafts.length+' chương</button></div></div>';
 }
 function analyzeChapters(){
- const source=$('#pContent')?.innerText?.replace(/\\u00a0/g,' ')||'';
+ const source=$('#pContent')?.innerText?.replace(/\u00a0/g,' ')||'';
  const panel=$('#chapterAnalysis');panel.classList.remove('hidden');
  if(!source.trim()){panel.innerHTML='<b>Chưa có nội dung để phân tích</b><p class="hint">Dán nội dung truyện vào trình soạn thảo rồi thử lại.</p>';return}
- const lines=source.split(/\\r?\\n/),headingRe=/^\\s*(?:chapter|chap\\.?|ch\\.?|episode|ep\\.?|chương|chuong)\\s*([0-9]+|[ivxlcdm]+)\\s*(?:[:：—–.\\-)]\\s*|\\s+)?(.*?)\\s*$/i;
- const numericRe=/^\\s*([0-9]{1,5})\\s*[.：:\\-)—–]\\s*(.{2,140})\\s*$/;
+ const lines=source.split(/\r?\n/),headingRe=/^\s*(?:chapter|chap\.?|ch\.?|episode|ep\.?|chương|chuong)\s*([0-9]+|[ivxlcdm]+)\s*(?:[:：—–.\-)]\s*|\s+)?(.*?)\s*$/i;
+ const numericRe=/^\s*([0-9]{1,5})\s*[.：:\-)—–]\s*(.{2,140})\s*$/;
  const found=[];let current=null;
- const romanToNumber=v=>{if(/^\\d+$/.test(v))return Number(v);const map={i:1,v:5,x:10,l:50,c:100,d:500,m:1000};let n=0,prev=0;for(const ch of v.toLowerCase().split('').reverse()){const x=map[ch]||0;n+=x<prev?-x:x;prev=Math.max(prev,x)}return n};
+ const romanToNumber=v=>{if(/^\d+$/.test(v))return Number(v);const map={i:1,v:5,x:10,l:50,c:100,d:500,m:1000};let n=0,prev=0;for(const ch of v.toLowerCase().split('').reverse()){const x=map[ch]||0;n+=x<prev?-x:x;prev=Math.max(prev,x)}return n};
  for(let i=0;i<lines.length;i++){
   const raw=lines[i],t=raw.trim();if(!t)continue;
   const m=t.match(headingRe)||t.match(numericRe);
   if(m){
-   if(current){current.content=current.body.join('\\n').trim();delete current.body}
+   if(current){current.content=current.body.join('\n').trim();delete current.body}
    current={sourceNumber:m[1],number:romanToNumber(m[1]),title:(m[2]||'').trim()||('Chương '+m[1]),line:i+1,body:[]};found.push(current);
   }else if(current)current.body.push(raw);
  }
- if(current){current.content=current.body.join('\\n').trim();delete current.body}
+ if(current){current.content=current.body.join('\n').trim();delete current.body}
  if(!found.length){panel.innerHTML='<b>Chưa nhận diện được tiêu đề chương</b><p class="hint">Hỗ trợ Chapter 1: Title, Chương 1 - Tiêu đề, Episode 1: Title và 1. Tiêu đề. Tiêu đề chương nên nằm riêng trên một dòng.</p>';return}
- const wordCount=t=>(t.match(/[\\p{L}\\p{N}]+/gu)||[]).length;
+ const wordCount=t=>(t.match(/[\p{L}\p{N}]+/gu)||[]).length;
  const totalWords=wordCount(source),lengths=found.map(c=>wordCount(c.content)),totalChars=source.length;
  const empty=found.filter(c=>!c.content.trim()),short=found.filter(c=>wordCount(c.content)<80),long=found.filter(c=>wordCount(c.content)>8000);
  const seen=new Set(),duplicates=[];found.forEach(c=>{if(seen.has(c.number))duplicates.push(c);seen.add(c.number)});
