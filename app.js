@@ -133,14 +133,14 @@ async function saveChapter(id){
 async function saveAllChapters(){
  if(!editing||!editorChapters.length)return toast('Chưa có chương để lưu');
  if(can('Author')&&!can('Admin','Editor'))return toast('Author không có quyền lưu hàng loạt chương');
- const updates=editorChapters.map(c=>{
-  const title=$('#chapterTitle-'+c.id)?.value.trim()||c.title;
-  const rawSlug=$('#chapterSlug-'+c.id)?.value.trim()||title;
-  const status=$('#chapterStatus-'+c.id)?.value||c.status||'published';
-  if(!title)throw new Error('Có chương chưa nhập tiêu đề');
-  return {id:c.id,payload:{title,slug:slugify(rawSlug),content:$('#chapterContent-'+c.id)?.value??c.content??'',status,updated_at:new Date().toISOString()}};
- });
  try{
+  const updates=editorChapters.map(c=>{
+   const title=$('#chapterTitle-'+c.id)?.value.trim()||c.title;
+   const rawSlug=$('#chapterSlug-'+c.id)?.value.trim()||title;
+   const status=$('#chapterStatus-'+c.id)?.value||c.status||'published';
+   if(!title)throw new Error('Có chương chưa nhập tiêu đề');
+   return {id:c.id,payload:{title,slug:slugify(rawSlug),content:$('#chapterContent-'+c.id)?.value??c.content??'',status,updated_at:new Date().toISOString()}};
+  });
   const results=await Promise.all(updates.map(x=>db.from('post_chapters').update(x.payload).eq('id',x.id)));
   const failed=results.find(x=>x.error);if(failed?.error)throw failed.error;
   updates.forEach(x=>{const c=editorChapters.find(y=>y.id===x.id);if(c)Object.assign(c,x.payload)});
@@ -212,7 +212,7 @@ async function analyzeChaptersAI(){
   if(error)throw error;if(!Array.isArray(data?.chapters))throw Error(data?.error||'AI không trả về danh sách chương');
   aiChapterDrafts=data.chapters;
   const warnings=(data.warnings||[]).map(x=>'<li>'+esc(x)+'</li>').join('');
-  panel.innerHTML='<div class="ai-chapter-result"><div class="row between"><b>AI nhận diện '+aiChapterDrafts.length+' chương</b><span class="pill">GPT-4o mini</span></div><p>'+esc(data.explanation||'Kiểm tra nội dung từng chương trước khi lưu.')+'</p>'+(warnings?'<b>Lưu ý</b><ul>'+warnings+'</ul>':'')+(aiChapterDrafts.length?aiChapterDrafts.map((c,i)=>'<details class="ai-chapter-item" open><summary><b>Chapter '+esc(c.chapter_number)+': '+esc(c.title)+'</b><span class="hint"> · '+String(c.content||'').length.toLocaleString('vi-VN')+' ký tự</span></summary><label>TIÊU ĐỀ</label><input id="aiChapterTitle-'+i+'" value="'+esc(c.title)+'"><label>NỘI DUNG</label><textarea id="aiChapterContent-'+i+'" rows="8">'+esc(c.content)+'</textarea></details>').join(''):'<p>Không tìm thấy ranh giới chương rõ ràng. Bạn có thể dùng phân tích nhanh hoặc chia nội dung thành phần nhỏ hơn.</p>')+(aiChapterDrafts.length?'<div class="row between" style="margin-top:14px"><span class="hint">Chưa lưu vào database</span><button class="primary" onclick="saveAIChapters()">＋ Lưu tất cả chương vào truyện</button></div>':'')+'</div>';
+  panel.innerHTML='<div class="ai-chapter-result"><div class="row between"><b>AI nhận diện '+aiChapterDrafts.length+' chương</b><span class="pill">GPT-4o mini</span></div><p>'+esc(data.explanation||'Kiểm tra nội dung từng chương trước khi lưu.')+'</p>'+(warnings?'<b>Lưu ý</b><ul>'+warnings+'</ul>':'')+(aiChapterDrafts.length?aiChapterDrafts.map((c,i)=>'<details class="ai-chapter-item" open><summary><b>Chapter '+esc(c.chapter_number)+': '+esc(c.title)+'</b><span class="hint"> · '+String(c.content||'').length.toLocaleString('vi-VN')+' ký tự</span></summary><label>TIÊU ĐỀ</label><input id="aiChapterTitle-'+i+'" value="'+esc(c.title)+'"><label>NỘI DUNG</label><textarea id="aiChapterContent-'+i+'" rows="8">'+esc(c.content)+'</textarea></details>').join(''):'<p>Không tìm thấy ranh giới chương rõ ràng. Bạn có thể dùng phân tích nhanh hoặc chia nội dung thành phần nhỏ hơn.</p>')+(aiChapterDrafts.length?'<div class="row between" style="margin-top:14px"><span class="hint">Chưa lưu vào database</span><button class="primary" onclick="saveAIChapters()">Lưu & xuất bản tất cả chương</button></div>':'')+'</div>';
  }catch(e){panel.innerHTML='<p class="hint">Không thể phân tích: '+esc(e.message||'Lỗi AI')+'</p>';err(e)}
 }
 async function saveAIChapters(){
