@@ -4,11 +4,8 @@
 -- enforces Author draft-only rules in PostgreSQL, restricts helper RPC execution,
 -- and constrains Storage uploads.
 
-insert into public.profiles (id, display_name, role)
-select id, coalesce(split_part(email, '@', 1), ''), 'Admin'
-from auth.users
-where email = 'toan030901@gmail.com'
-on conflict (id) do nothing;
+-- Do not hard-code administrator email addresses in migrations.
+-- Provision the first Admin through a trusted dashboard/database operation.
 
 create or replace function public.guard_post_write()
 returns trigger
@@ -111,3 +108,36 @@ revoke all on function public.current_user_role() from public, anon;
 grant execute on function public.current_user_role() to authenticated;
 revoke all on function public.is_admin() from public, anon;
 grant execute on function public.is_admin() to authenticated;
+
+-- Public browser roles must not receive privileges that bypass RLS.
+revoke truncate, references, trigger on all tables in schema public from anon, authenticated;
+revoke all on all tables in schema public from anon;
+grant select on table public.posts, public.post_chapters, public.categories, public.ad_slots to anon;
+grant insert on table public.story_view_events to anon;
+
+-- Prevent broad default grants for future application objects created by postgres.
+alter default privileges in schema public revoke all on tables from anon, authenticated;
+alter default privileges in schema public revoke all on sequences from anon, authenticated;
+alter default privileges in schema public revoke execute on functions from public, anon, authenticated;
+
+-- Correctly bind a chapter view event to the chapter's parent story.
+drop policy if exists "Public can record published story views" on public.story_view_events;
+create policy "Public can record published story views"
+on public.story_view_events for insert to anon, authenticated
+with check (
+  exists (select 1 from public.posts p
+          where p.id = story_view_events.post_id and p.status = 'published')
+  and (
+    (event_type = 'post' and chapter_id is null)
+    or (event_type = 'chapter' and chapter_id is not null
+        and exists (select 1 from public.post_chapters c
+                    where c.id = story_view_events.chapter_id
+                      and c.post_id = story_view_events.post_id
+                      and c.status = 'published'))
+  )
+);
+
+create index if not exists cms_audit_logs_actor_id_idx on public.cms_audit_logs(actor_id);
+create index if not exists post_chapters_created_by_idx on public.post_chapters(created_by);
+create index if not exists post_revisions_chapter_id_idx on public.post_revisions(chapter_id);
+create index if not exists post_revisions_created_by_idx on public.post_revisions(created_by);
