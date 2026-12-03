@@ -1,8 +1,9 @@
 -- StoryOrange CMS production hardening
 -- Idempotent. Apply after schema.sql.
--- This migration repairs the initial Admin profile only when the known account exists,
--- enforces Author draft-only rules in PostgreSQL, restricts helper RPC execution,
--- and constrains Storage uploads.
+-- This script applies application hardening after schema.sql.
+-- It enforces Author draft-only rules, restricts helper RPC execution,
+-- constrains Storage uploads, and keeps public client grants minimal.
+-- It intentionally contains no administrator email or password.
 
 -- Do not hard-code administrator email addresses in migrations.
 -- Provision the first Admin through a trusted dashboard/database operation.
