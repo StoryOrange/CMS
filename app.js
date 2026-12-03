@@ -1,7 +1,7 @@
 /* Supabase-backed StoryOrange CMS. Business data is never persisted in localStorage. */
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)],cfg=window.ORANGE_CMS_CONFIG||{};
-const supabaseReady=!!(window.supabase&&cfg.SUPABASE_URL&&cfg.SUPABASE_ANON_KEY);
-const db=supabaseReady?window.supabase.createClient(cfg.SUPABASE_URL,cfg.SUPABASE_ANON_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}}):null;
+const supabaseReady=!!(window.supabase&&cfg.SUPABASE_URL&&cfg.SUPABASE_PUBLISHABLE_KEY);
+const db=supabaseReady?window.supabase.createClient(cfg.SUPABASE_URL,cfg.SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}}):null;
 let session=null,profile=null,page='dashboard',P=[],C=[],S={};const roles=['Admin','Editor','Author','Viewer'];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clean=s=>DOMPurify.sanitize(s||'',{USE_PROFILES:{html:true}});
