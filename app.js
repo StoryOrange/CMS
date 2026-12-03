@@ -172,15 +172,15 @@ async function moveChapter(id,delta){
 }
 
 function splitChaptersFast(){
- const source=$('#pContent')?.innerText?.replace(/\\u00a0/g,' ')?.trim()||'';
+ const source=$('#pContent')?.innerText?.replace(/\u00a0/g,' ')?.trim()||'';
  if(!source)return toast('Hãy dán nội dung truyện vào khung soạn thảo trước');
- const lines=source.split(/\\r?\\n/),heads=[];
+ const lines=source.split(/\r?\n/),heads=[];
  const headingPatterns=[
-  /^(?:chapter|chap(?:ter)?|ch\\.?|episode|ep\\.?|chương|chuong)\\s*([0-9]+|[ivxlcdm]+)\\s*(?:[:：—–.\\-)]\\s*|\\s+)?(.*)$/i,
-  /^([0-9]{1,5})\\s*[.：:\\-)—–]\\s*(.{2,140})$/
+  /^(?:chapter|chap(?:ter)?|ch\.?|episode|ep\.?|chương|chuong)\s*([0-9]+|[ivxlcdm]+)\s*(?:[:：—–.\-)]\s*|\s+)?(.*)$/i,
+  /^([0-9]{1,5})\s*[.：:\-)—–]\s*(.{2,140})$/
  ];
  const isHeading=line=>{
-  const t=line.trim().replace(/^#+\\s*/,'').replace(/^\\[|\\]$/g,'');
+  const t=line.trim().replace(/^#+\s*/,'').replace(/^\[|\]$/g,'');
   for(const re of headingPatterns){const m=t.match(re);if(m){const title=(m[2]||'').trim();if(title.length<=140)return {number:m[1],title:title||('Chương '+m[1])}}}
   return null;
  };
@@ -196,7 +196,7 @@ function splitChaptersFast(){
  if(current)heads.push(current);
  if(!heads.length){const panel=$('#chapterAnalysis');panel.classList.remove('hidden');panel.innerHTML='<b>Chưa tìm thấy tiêu đề chương.</b><p class="hint">Hỗ trợ dạng Chapter 1: Title, Chương 1 - Tiêu đề, Episode 1: Title hoặc 1. Tiêu đề. Mỗi tiêu đề nên nằm trên một dòng riêng.</p>';return}
  if(preamble.length)heads[0].body.unshift(...preamble,'');
- aiChapterDrafts=heads.map((h,i)=>({chapter_number:i+1,title:h.title,content:h.body.join('\\n').trim()}));
+ aiChapterDrafts=heads.map((h,i)=>({chapter_number:i+1,title:h.title,content:h.body.join('\n').trim()}));
  const panel=$('#chapterAnalysis');panel.classList.remove('hidden');
  panel.innerHTML='<div class="ai-chapter-result"><div class="row between"><div><b>Đã tách nhanh '+aiChapterDrafts.length+' chương</b><p class="hint">Tách tại trình duyệt, không cần AI. Kiểm tra tiêu đề và nội dung trước khi lưu.</p></div><span class="pill success">Sẵn sàng lưu</span></div>'+aiChapterDrafts.map((c,i)=>'<details class="ai-chapter-item" '+(i===0?'open':'')+'><summary><b>Chương '+(i+1)+': '+esc(c.title)+'</b><span class="hint"> · '+c.content.length.toLocaleString('vi-VN')+' ký tự</span></summary><label>TIÊU ĐỀ</label><input id="aiChapterTitle-'+i+'" value="'+esc(c.title)+'"><label>NỘI DUNG</label><textarea id="aiChapterContent-'+i+'" rows="7">'+esc(c.content)+'</textarea></details>').join('')+'<div class="row between" style="margin-top:14px;flex-wrap:wrap"><span class="hint">Khi lưu, chương sẽ được đặt trạng thái Đã xuất bản.</span><button class="primary" onclick="saveAIChapters()">Lưu & xuất bản '+aiChapterDrafts.length+' chương</button></div></div>';
 }
