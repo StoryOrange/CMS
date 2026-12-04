@@ -13,15 +13,46 @@ function err(e){console.error(e);toast(e?.message||'Có lỗi. Kiểm tra RLS v�
 window.addEventListener('error',e=>{console.error('StoryOrange runtime error',e.error||e.message);const m=$('#authMessage');if(m&&!session)m.textContent='Không tải được chức năng đăng nhập. Hãy tải lại trang hoặc mở Console để xem lỗi.'});
 window.addEventListener('unhandledrejection',e=>{console.error('StoryOrange async error',e.reason)});
 function loginView(m=''){profile=null;$('#app').classList.add('hidden');$('#login').classList.remove('hidden');if(m)$('#authMessage').textContent=m}
-async function getProfile(){const {data,error}=await db.from('profiles').select('id,display_name,role').eq('id',session.user.id).single();if(error)throw error;profile=data;if(!roles.includes(profile.role))throw Error('Tài khoản chưa được cấp role hợp lệ trong profiles')}
+let profileLoadPromise=null,profileLoadUserId=null,activeUserId=null;
+async function getProfile(userId=session?.user?.id){
+ if(!userId)throw Error('Phiên đăng nhập không hợp lệ. Vui lòng đăng nhập lại.');
+ const {data,error}=await db.from('profiles').select('id,display_name,role').eq('id',userId).single();
+ if(error)throw error;
+ if(!data)throw Error('Không tìm thấy hồ sơ tài khoản trong profiles');
+ if(!roles.includes(data.role))throw Error('Tài khoản chưa được cấp role hợp lệ trong profiles');
+ profile=data;
+ return data;
+}
+async function activateSession(nextSession){
+ if(!nextSession){session=null;profile=null;activeUserId=null;loginView();return}
+ session=nextSession;
+ const userId=nextSession.user.id;
+ if(activeUserId===userId&&profile){return}
+ if(profileLoadPromise&&profileLoadUserId===userId){
+  try{await profileLoadPromise;if(session?.user?.id===userId&&activeUserId!==userId){activeUserId=userId;appView()}}catch(e){if(session?.user?.id===userId)loginView('Không tải được hồ sơ: '+(e?.message||e))}return;
+ }
+ profileLoadUserId=userId;
+ profileLoadPromise=getProfile(userId);
+ const pending=profileLoadPromise;
+ try{
+  await pending;
+  if(session?.user?.id!==userId)return;
+  if(activeUserId!==userId){activeUserId=userId;appView()}
+ }catch(e){
+  if(session?.user?.id===userId)loginView('Đăng nhập thành công nhưng không tải được hồ sơ: '+(e?.message||e));
+  console.error('Supabase profile load failed',e);
+ }finally{
+  if(profileLoadPromise===pending){profileLoadPromise=null;profileLoadUserId=null}
+ }
+}
 function appView(){ $('#login').classList.add('hidden');$('#app').classList.remove('hidden');$('#userBadge').textContent=session.user.email;$('#roleLabel').textContent='ROLE: '+profile.role;$$('#nav button').forEach(b=>b.classList.toggle('hidden',(b.dataset.page==='users'||b.dataset.page==='ads')&&!can('Admin')));go('dashboard')}
-async function handleLogin(){if(!db){loginView('Không tải được kết nối Supabase. Hãy tải lại trang hoặc kiểm tra kết nối mạng.');return}const email=$('#username').value.trim(),password=$('#password').value,button=$('#loginBtn');if(!email||!password){toast('Nhập email và mật khẩu');return}button.disabled=true;button.textContent='Đang đăng nhập…';try{const {data,error}=await db.auth.signInWithPassword({email,password});if(error)throw error;session=data.session;await getProfile();appView()}catch(e){loginView('Đăng nhập thất bại: '+(e?.message||'Không xác định'));console.error('Supabase sign-in failed',e)}finally{button.disabled=false;button.textContent='Đăng nhập'}}
+async function handleLogin(){if(!db){loginView('Không tải được kết nối Supabase. Hãy tải lại trang hoặc kiểm tra kết nối mạng.');return}const email=$('#username').value.trim(),password=$('#password').value,button=$('#loginBtn');if(!email||!password){toast('Nhập email và mật khẩu');return}button.disabled=true;button.textContent='Đang đăng nhập…';try{const {data,error}=await db.auth.signInWithPassword({email,password});if(error)throw error;if(!data.session)throw Error('Supabase không trả về phiên đăng nhập');await activateSession(data.session)}catch(e){session=null;profile=null;activeUserId=null;loginView('Đăng nhập thất bại: '+(e?.message||'Không xác định'));console.error('Supabase sign-in failed',e)}finally{button.disabled=false;button.textContent='Đăng nhập'}}
 async function handleForgotPassword(){if(!db){toast('Không tải được kết nối Supabase. Hãy tải lại trang.');return}const email=$('#username').value.trim(),button=$('#forgotBtn');if(!email){toast('Nhập email trước');$('#username').focus();return}button.disabled=true;button.textContent='Đang gửi…';try{const {error}=await db.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});if(error)throw error;toast('Nếu email tồn tại, hướng dẫn khôi phục đã được gửi.')}catch(e){err(e)}finally{button.disabled=false;button.textContent='Quên mật khẩu?'}}
 $('#loginBtn').addEventListener('click',handleLogin);
 $('#forgotBtn').addEventListener('click',handleForgotPassword);
 $('#password').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();handleLogin()}});
 $('#logout').onclick=async()=>{const {error}=await db.auth.signOut();if(error)err(error);session=null;loginView('Đã đăng xuất')};
-if(db)db.auth.onAuthStateChange((_ev,s)=>{session=s;if(!s){profile=null;loginView()}else{setTimeout(async()=>{if(session?.user?.id!==s.user.id)return;try{await getProfile();appView()}catch(e){loginView(e.message)}},0)}});
+if(db)db.auth.onAuthStateChange((event,s)=>{if(!s){if(event==='SIGNED_OUT'||event==='INITIAL_SESSION')activateSession(null);return}session=s;if(event==='SIGNED_IN'||event==='INITIAL_SESSION'){setTimeout(()=>activateSession(s),0)}});
 $('#nav').onclick=e=>{let b=e.target.closest('[data-page]');if(!b||b.classList.contains('hidden'))return;if($('#modalBox').classList.contains('post-editor-modal'))closePostEditorForNavigation();else if(!$('#modal').classList.contains('hidden'))closeModal();go(b.dataset.page)};$('#themeBtn').onclick=()=>document.body.classList.toggle('light');
 $('#modalClose').onclick=closeModal;$('#modal').onclick=e=>{if(e.target.id==='modal')closeModal()};function openModal(){$('#modal').classList.remove('hidden')}function closeModal(){$('#modal').classList.add('hidden')}
 const names={dashboard:'Bảng điều khiển',posts:'Bài viết',categories:'Danh mục',media:'Thư viện phương tiện',users:'Người dùng & vai trò',settings:'Cài đặt chung',ads:'Quản lý quảng cáo',permissions:'Phân quyền tài khoản',tokens:'API Tokens',cache:'Xóa cache',password:'Đổi mật khẩu'};
@@ -89,7 +120,7 @@ async function copyPostUrl(id){
 }
 let postMode='active',editing=null,lang='EN',autoSaveTimer=null,slugManuallyEdited=false,postPage=0,postListScrollY=0,chapterBatchSaving=false;const postPageSize=25;
 async function posts(){
- const viewAtStart=page;
+ const viewAtStart=page,versionAtStart=pageRenderVersion,postsRequestId=++postsRenderSequence;
  await loadP();await loadC();
  let creatorNames={};if(can('Admin')){if(profileNamesCache&&Date.now()-profileNamesCacheAt<60000)creatorNames=profileNamesCache;else{const pr=await db.from('profiles').select('id,display_name');if(!pr.error){creatorNames=Object.fromEntries((pr.data||[]).map(x=>[x.id,x.display_name||x.id.slice(0,8)]));profileNamesCache=creatorNames;profileNamesCacheAt=Date.now()}}}
  const q=window.postQuery||'',status=window.postStatus||'',cat=window.postCategory||'',type=window.postType||'';
@@ -408,4 +439,4 @@ async function saveSettings(){try{let settings={...S,ads:$('#sAds').value,hidden
 function password(){$('#content').innerHTML='<h1>Đổi mật khẩu</h1><div class="form-card" style="max-width:550px"><label>Mật khẩu mới</label><input id="newPass" type="password"><label>Xác nhận</label><input id="confirmPass" type="password"><button class="primary" style="margin-top:18px" onclick="changePass()">Cập nhật</button></div>'}
 async function changePass(){let a=$('#newPass').value,b=$('#confirmPass').value;if(a.length<8)return toast('Tối thiểu 8 ký tự');if(a!==b)return toast('Mật khẩu không khớp');try{let {error}=await db.auth.updateUser({password:a});if(error)throw error;toast('Đã đổi mật khẩu')}catch(e){err(e)}}
 $('#exportBtn').onclick=async()=>{try{let [p,c]=await Promise.all([db.from('posts').select('*'),db.from('categories').select('*')]);if(p.error)throw p.error;if(c.error)throw c.error;let a=document.createElement('a'),u=URL.createObjectURL(new Blob([JSON.stringify({exportedAt:new Date().toISOString(),posts:p.data,categories:c.data},null,2)],{type:'application/json'}));a.href=u;a.download='storyorange-backup.json';a.click();URL.revokeObjectURL(u)}catch(e){err(e)}};
-if(db)(async()=>{try{let {data:{session:s},error}=await db.auth.getSession();if(error)throw error;session=s;if(s){await getProfile();appView()}}catch(e){loginView('Không khôi phục được phiên: '+e.message)}})();else loginView('Không tải được Supabase SDK hoặc cấu hình. Hãy tải lại trang.');
+if(db)(async()=>{try{const {data:{session:s},error}=await db.auth.getSession();if(error)throw error;await activateSession(s)}catch(e){loginView('Không khôi phục được phiên: '+(e?.message||e));console.error('Supabase session restore failed',e)}})();else loginView('Không tải được Supabase SDK hoặc cấu hình. Hãy tải lại trang.');
