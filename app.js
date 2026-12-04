@@ -60,13 +60,13 @@ async function copyPostUrl(id){
  const p=P.find(x=>x.id===id);
  if(!p)return;
  if(p.status!=='published')return toast('Bài viết chưa xuất bản nên chưa có URL công khai');
- const base=String(cfg.READER_SITE_URL||'https://storyorange.github.io/Web/').replace(/\\/+$/,'');
+ const base=String(cfg.READER_SITE_URL||'https://storyorange.github.io/Web/').replace(/\/+$/,'');
  const slug=String(p.slug||'').trim();
  if(!slug)return toast('Bài viết chưa có slug');
  let routeSlug=slug;
  if(routeSlug.length>180){let hash=2166136261;for(let i=0;i<routeSlug.length;i++){hash^=routeSlug.charCodeAt(i);hash=Math.imul(hash,16777619)}routeSlug=routeSlug.slice(0,160)+'-'+(hash>>>0).toString(36)}
  const url=base+'/s/'+encodeURIComponent(routeSlug)+'/';
- const endpoint=String(cfg.SUPABASE_URL||'').replace(/\\/+$/,'')+'/functions/v1/story-share?slug='+encodeURIComponent(slug)+'&check=1';
+ const endpoint=String(cfg.SUPABASE_URL||'').replace(/\/+$/,'')+'/functions/v1/story-share?slug='+encodeURIComponent(slug)+'&check=1';
  toast('Đang kiểm tra trang chia sẻ và ảnh bìa…');
  try{
   const deadline=Date.now()+6*60*1000;
