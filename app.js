@@ -60,7 +60,8 @@ async function copyPostUrl(id){
  const p=P.find(x=>x.id===id);
  if(!p)return;
  if(p.status!=='published')return toast('Bài viết chưa xuất bản nên chưa có URL công khai');
- const base=String(cfg.READER_SITE_URL||'https://storyorange.github.io/Web/').replace(/\\/+$/,'');
+ const baseRaw=String(cfg.READER_SITE_URL||'https://storyorange.github.io/Web/');
+ const base=baseRaw.endsWith('/')?baseRaw.slice(0,-1):baseRaw;
  const slug=String(p.slug||'').trim();
  if(!slug)return toast('Bài viết chưa có slug');
  const url=base+'/story.html?slug='+encodeURIComponent(slug);
