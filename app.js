@@ -32,6 +32,7 @@ function tokens(){$('#content').innerHTML='<h1>API Tokens</h1><div class="form-c
 function cachePage(){$('#content').innerHTML='<h1>Xóa cache</h1><div class="form-card" style="max-width:700px"><p>Xóa bộ nhớ đệm giao diện của trình duyệt. Không xóa bài viết, ảnh hoặc dữ liệu Supabase.</p><button class="primary" onclick="clearUiCache()">Xóa cache giao diện</button></div>'}
 function clearUiCache(){try{sessionStorage.clear();toast('Đã xóa cache phiên. Trang sẽ tải lại.');setTimeout(()=>location.reload(),700)}catch(e){err(e)}}
 async function dashboard(){
+ const viewAtStart=page;
  const [p,c,ch]=await Promise.all([
   db.from('posts').select('id,title,slug,category,status,views,published_at,created_at,scheduled_at,featured'),
   db.from('categories').select('id'),
@@ -48,13 +49,27 @@ async function dashboard(){
  const max=Math.max(1,...daily.map(x=>x.count));
  const bars=daily.map(x=>'<div class="dash-bar-col" title="'+x.label+': '+x.count+' bài xuất bản"><div class="dash-bar" style="height:'+Math.max(3,x.count/max*100)+'%"></div><small>'+x.label+'</small></div>').join('');
  const scheduled=a.filter(x=>x.status==='draft'&&x.scheduled_at).length;
+ if(page!=='dashboard'||viewAtStart!=='dashboard')return;
  $('#content').innerHTML='<div class="row between"><div><h1>Dashboard Tenant</h1><p class="sub">Tổng quan vận hành nội dung StoryOrange · dữ liệu đồng bộ trực tiếp từ Supabase</p></div><span class="pill success">● Supabase kết nối</span></div><div class="grid stats">'+[
   ['TỔNG BÀI VIẾT',active.length],['ĐANG XUẤT BẢN',published.length],['TỔNG LƯỢT XEM TRUYỆN',postViews.toLocaleString('vi-VN')],['LƯỢT XEM CHƯƠNG',chapterViews.toLocaleString('vi-VN')],['TRUNG BÌNH VIEW / BÀI',avg.toLocaleString('vi-VN')],['BÀI HẸN LỊCH',scheduled]
  ].map(x=>'<div class="stat"><small>'+x[0]+'</small><strong>'+x[1]+'</strong><div class="trend">● Dữ liệu thực</div></div>').join('')+'</div><div class="dashboard-grid"><section class="panel"><h3>Post Views Overview</h3><div class="dash-kpis"><div><small>PUBLISHED POSTS</small><strong>'+published.length.toLocaleString('vi-VN')+'</strong></div><div><small>TOTAL POST VIEWS</small><strong>'+postViews.toLocaleString('vi-VN')+'</strong></div><div><small>AVERAGE VIEWS / POST</small><strong>'+avg.toLocaleString('vi-VN')+'</strong></div></div><p class="hint">Lượt xem là tổng tích lũy hiện có trên từng bài viết và chương.</p></section><section class="panel"><div class="row between"><div><h3>Bài viết xuất bản theo ngày</h3><p class="hint">14 ngày gần nhất · đếm theo ngày xuất bản</p></div><button class="outline smallbtn" onclick="go(\'posts\')">Xem bài viết</button></div><div class="dash-chart">'+bars+'</div></section></div><section class="panel"><div class="row between"><h3>Top Viewed Posts</h3><button class="outline smallbtn" onclick="go(\'posts\')">Quản lý nội dung</button></div><div class="top-post-list">'+(top.length?top.map((x,i)=>'<div class="top-post"><span class="top-rank">'+(i+1)+'</span><div class="top-post-info"><b>'+esc(x.title)+'</b><small>/'+esc(x.slug)+'</small><div class="top-track"><i style="width:'+Math.max(2,(Number(x.views)||0)/(Number(top[0]?.views)||1)*100)+'%"></i></div></div><strong>'+Number(x.views||0).toLocaleString('vi-VN')+'</strong></div>').join(''):'<p class="hint">Chưa có dữ liệu.</p>')+'</div></section><section class="panel"><h3>Phiên đăng nhập</h3><p>'+esc(session.user.email)+' · Vai trò: <b>'+esc(profile.role)+'</b></p><p class="hint">Biểu đồ dùng số bài đã xuất bản theo ngày. Biểu đồ lượt xem theo ngày như StoryCore cần thêm bảng ghi nhận sự kiện view theo ngày ở website đọc truyện.</p></section>';
 }
 
-async function loadP(){let {data,error}=await db.from('posts').select('*').order('created_at',{ascending:false});if(error)throw error;P=data||[]}
-async function loadC(){let {data,error}=await db.from('categories').select('*').order('name');if(error)throw error;C=data||[]}
+let postsCacheAt=0,categoriesCacheAt=0,postsRequest=null,categoriesRequest=null;
+async function loadP(force=false){
+ if(!force&&P.length&&Date.now()-postsCacheAt<12000)return P;
+ if(postsRequest)return postsRequest;
+ postsRequest=(async()=>{const {data,error}=await db.from('posts').select('*').order('created_at',{ascending:false});if(error)throw error;P=data||[];postsCacheAt=Date.now();return P})();
+ try{return await postsRequest}finally{postsRequest=null}
+}
+async function loadC(force=false){
+ if(!force&&C.length&&Date.now()-categoriesCacheAt<60000)return C;
+ if(categoriesRequest)return categoriesRequest;
+ categoriesRequest=(async()=>{const {data,error}=await db.from('categories').select('*').order('name');if(error)throw error;C=data||[];categoriesCacheAt=Date.now();return C})();
+ try{return await categoriesRequest}finally{categoriesRequest=null}
+}
+function invalidatePostCache(){postsCacheAt=0}
+function invalidateCategoryCache(){categoriesCacheAt=0}
 function canEditPost(p){return can('Admin','Editor')||(can('Author')&&p.created_by===session.user.id&&p.status==='draft')}
 async function copyPostUrl(id){
  const p=P.find(x=>x.id===id);
@@ -72,14 +87,16 @@ async function copyPostUrl(id){
  }
  toast(copied?'Đã sao chép URL truyện — mở thẳng trang đọc':'Không thể tự sao chép. Hãy thử lại');
 }
-let postMode='active',editing=null,lang='EN',autoSaveTimer=null,slugManuallyEdited=false,postPage=0;const postPageSize=25;
+let postMode='active',editing=null,lang='EN',autoSaveTimer=null,slugManuallyEdited=false,postPage=0,postListScrollY=0,chapterBatchSaving=false;const postPageSize=25;
 async function posts(){
+ const viewAtStart=page;
  await loadP();await loadC();
  let creatorNames={};if(can('Admin')){const pr=await db.from('profiles').select('id,display_name');if(!pr.error)creatorNames=Object.fromEntries((pr.data||[]).map(x=>[x.id,x.display_name||x.id.slice(0,8)]))}
  const q=window.postQuery||'',status=window.postStatus||'',cat=window.postCategory||'',type=window.postType||'';
  const arr=P.filter(p=>(postMode==='trash'?p.status==='trash':postMode==='all'?true:p.status!=='trash')&&(!q||(p.title+' '+p.slug).toLowerCase().includes(q.toLowerCase()))&&(!status||p.status===status)&&(!cat||p.category===cat)&&(!type||p.post_type===type));
  const pages=Math.max(1,Math.ceil(arr.length/postPageSize));if(postPage>=pages)postPage=pages-1;const pageRows=arr.slice(postPage*postPageSize,(postPage+1)*postPageSize);
  const rows=pageRows.map(p=>'<tr><td>'+(p.image_url?'<img class="thumb" src="'+esc(p.image_url)+'" alt="">':'<div class="thumb"></div>')+'</td><td><b>'+esc(p.title)+'</b><div class="hint">/'+esc(p.slug)+'</div></td><td><code>'+esc(creatorNames[p.created_by]||(p.created_by===session.user.id?'Bạn':(p.created_by||'').slice(0,8)))+'</code></td><td>'+esc(p.category||'Không có danh mục')+'</td><td><span class="pill '+(p.status==='published'?'success':'')+'">'+(p.status==='published'?'Đã xuất bản':p.status==='trash'?'Thùng rác':'Bản nháp')+'</span></td><td>'+(p.views||0).toLocaleString('vi-VN')+'</td><td>'+new Date(p.published_at||p.created_at).toLocaleDateString('vi-VN')+'</td><td class="actions">'+(canEditPost(p)?'<button class="icon-btn" aria-label="Xem bài viết" title="Xem bài viết" onclick="openReaderPost(\''+p.id+'\')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3h7v7M21 3l-9 9"/><path d="M19 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h6"/></svg></button>':'')+(p.status==='published'?'<button class="icon-btn" aria-label="Sao chép URL" title="Sao chép URL" onclick="copyPostUrl(\''+p.id+'\')">⧉</button>':'')+(canEditPost(p)?'<button class="icon-btn" aria-label="Sửa bài viết" title="Sửa bài viết" onclick="editPost(\''+p.id+'\')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 4 1-4Z"/></svg></button>':'')+(can('Admin','Editor')?(p.status==='trash'?'<button class="icon-btn" title="Khôi phục" onclick="restorePost(\''+p.id+'\')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 8v5l3 2"/></svg></button>':'<button class="icon-btn danger" title="Chuyển vào thùng rác" onclick="trashPost(\''+p.id+'\')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6"/></svg></button>'):'')+'</td></tr>').join('');
+ if(page!=='posts'||viewAtStart!=='posts')return;
  $('#content').innerHTML='<div class="row between"><div><h1>Bài viết</h1><p class="sub">Quản lý bài viết, chương và phân phối nội dung.</p></div><div class="row"><input id="postSearch" placeholder="⌕ Tìm tiêu đề hoặc slug..." value="'+esc(q)+'" style="min-width:250px"><button class="outline" onclick="togglePostFilters()">☷ Bộ lọc</button>'+(can('Admin','Editor','Author')?'<button class="primary" onclick="editPost()">＋ Bài viết mới</button>':'')+'</div></div><div class="toolbar"><button class="outline" onclick="setPostMode(\'active\')">▣ Đang hoạt động</button><button class="outline" onclick="setPostMode(\'trash\')">▤ Thùng rác</button><button class="outline" onclick="setPostMode(\'all\')">Tất cả</button><span class="hint">'+arr.length+' mục</span></div><div id="postFilters" class="toolbar '+(window.filtersOpen?'':'hidden')+'"><select id="statusFilter"><option value="">Mọi trạng thái</option><option value="draft" '+(status==='draft'?'selected':'')+'>Bản nháp</option><option value="published" '+(status==='published'?'selected':'')+'>Đã xuất bản</option></select><select id="catFilter"><option value="">Mọi danh mục</option>'+C.map(x=>'<option value="'+esc(x.name)+'" '+(cat===x.name?'selected':'')+'>'+esc(x.name)+'</option>').join('')+'</select><select id="typeFilter"><option value="">Mọi loại</option><option value="post" '+(type==='post'?'selected':'')+'>Bài thường</option><option value="chapter" '+(type==='chapter'?'selected':'')+'>Chương</option></select><button class="outline" onclick="clearPostFilters()">Xóa lọc</button></div><div class="table-wrap"><table><thead><tr><th>ẢNH</th><th>TIÊU ĐỀ</th><th>NGƯỜI TẠO</th><th>DANH MỤC</th><th>TRẠNG THÁI</th><th>LƯỢT XEM</th><th>NGÀY</th><th>HÀNH ĐỘNG</th></tr></thead><tbody>'+(rows||'<tr><td colspan="8" style="text-align:center;padding:38px">Chưa có bài viết.</td></tr>')+'</tbody></table></div><div class="pagination"><button class="outline smallbtn" '+(postPage===0?'disabled':'')+' onclick="changePostPage(-1)">← Trước</button><span class="hint">Trang '+(postPage+1)+' / '+pages+'</span><button class="outline smallbtn" '+(postPage+1>=pages?'disabled':'')+' onclick="changePostPage(1)">Sau →</button></div>';
  $('#postSearch').onchange=e=>{window.postQuery=e.target.value;postPage=0;posts()};$('#postSearch').onkeydown=e=>{if(e.key==='Enter'){window.postQuery=e.target.value;postPage=0;posts()}};['statusFilter','catFilter','typeFilter'].forEach(id=>{const el=$('#'+id);if(el)el.onchange=()=>{window.postStatus=$('#statusFilter').value;window.postCategory=$('#catFilter').value;window.postType=$('#typeFilter').value;postPage=0;posts()}});
 }
@@ -89,6 +106,7 @@ function togglePostFilters(){window.filtersOpen=!window.filtersOpen;$('#postFilt
 function clearPostFilters(){window.postStatus='';window.postCategory='';window.postType='';window.postQuery='';postPage=0;posts()}
 function slugify(v){return String(v||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')}
 function editPost(id){
+ if(page==='posts')postListScrollY=window.scrollY||document.documentElement.scrollTop||0;
  if(!can('Admin','Editor','Author'))return toast('Vai trò hiện tại không được tạo bài');
  let p=P.find(x=>x.id===id)||{title:'',slug:'',status:'published',category:'',content:'',image_url:'',seo_title:'',seo_description:'',lang:'EN',post_type:'post',aliases:[],translations:{},intro_content:'',audio_youtube_url:'',skip_intro:false,published_at:null};
  if(id&&!canEditPost(p))return toast('Bạn chỉ được sửa bản nháp của chính mình');
@@ -285,55 +303,97 @@ async function switchAnalyzedToChapterMode(){
  preview.scrollIntoView({behavior:'smooth',block:'start'});
 }
 function toggleAnalyzedChapterChecks(checked){$('.analyzed-chapter-check').forEach(el=>{el.checked=!!checked})}
+async function persistChapterDrafts(drafts){
+ if(chapterBatchSaving)throw new Error('Đang lưu chương, vui lòng đợi hoàn tất');
+ chapterBatchSaving=true;
+ try{
+  const work=drafts.map((draft,index)=>{
+   const n=Number(draft.chapter_number)||index+1;
+   const title=String(draft.title||('Chương '+n)).trim();
+   const content=String(draft.content||'');
+   const payload={title,slug:'chapter-'+n+'-'+slugify(title).slice(0,80),content,status:'published',sort_order:n-1,updated_at:new Date().toISOString()};
+   const existing=editorChapters.find(x=>Number(x.chapter_number)===n);
+   return {n,existing,payload,insertPayload:{...payload,post_id:editing,chapter_number:n,created_by:session.user.id}};
+  });
+  const results=await Promise.all(work.map(async item=>{
+   if(item.existing){
+    const {error}=await db.from('post_chapters').update(item.payload).eq('id',item.existing.id);
+    if(error)throw error;
+    return {...item.existing,...item.payload,chapter_number:item.n};
+   }
+   const {data,error}=await db.from('post_chapters').insert(item.insertPayload).select('*').single();
+   if(error)throw error;
+   return data;
+  }));
+  const byNumber=new Map(editorChapters.map(c=>[Number(c.chapter_number),c]));
+  results.forEach(c=>byNumber.set(Number(c.chapter_number),c));
+  editorChapters=[...byNumber.values()].sort((a,b)=>Number(a.chapter_number)-Number(b.chapter_number));
+  renderChapterManager();
+  return {saved:results.length,updated:work.filter(x=>x.existing).length,created:work.filter(x=>!x.existing).length};
+ }finally{chapterBatchSaving=false}
+}
 async function saveAnalyzedChaptersAsDrafts(){
  const selected=aiChapterDrafts.map((c,i)=>({c,i})).filter(x=>$('.analyzed-chapter-check[data-index="'+x.i+'"]')?.checked);
  if(!selected.length)return toast('Hãy chọn ít nhất một chương muốn tạo');
  try{
   const saved=await savePost(true);
   if(!saved||!editing)throw new Error('Không thể tự lưu truyện. Hãy kiểm tra thông tin bắt buộc và thử lại.');
-  const start=editorChapters.reduce((m,c)=>Math.max(m,Number(c.chapter_number)||0),0);
-  const rows=selected.map(({c,i},offset)=>{const n=start+offset+1,title=$('#aiChapterTitle-'+i)?.value.trim()||c.title||('Chương '+n),content=$('#aiChapterContent-'+i)?.value??c.content??'';return {post_id:editing,chapter_number:n,title,slug:'chapter-'+n+'-'+slugify(title).slice(0,80),content,status:'published',sort_order:editorChapters.length+offset,created_by:session.user.id}});
-  const {data,error}=await db.from('post_chapters').insert(rows).select('*');if(error)throw error;
-  editorChapters=[...editorChapters,...(data||[])];renderChapterManager();aiChapterDrafts=[];
-  $('#chapterAnalysis').innerHTML='<p class="hint">Đã lưu và xuất bản các chương được chọn. Truyện cha cũng đã được xuất bản.</p>';
-  toast('Đã xuất bản truyện và '+(data||[]).length+' chương');
+  const drafts=selected.map(({c,i})=>({chapter_number:Number(c.chapter_number)||i+1,title:$('#aiChapterTitle-'+i)?.value.trim()||c.title,content:$('#aiChapterContent-'+i)?.value??c.content??''}));
+  const result=await persistChapterDrafts(drafts);
+  aiChapterDrafts=[];
+  $('#chapterAnalysis').innerHTML='<p class="hint">Đã lưu '+result.saved+' chương. Chương trùng số đã được cập nhật, chương mới được thêm vào.</p>';
+  toast('Đã lưu '+result.saved+' chương ('+result.updated+' cập nhật, '+result.created+' mới)');
  }catch(e){err(e)}
 }
+
 async function saveAIChapters(){
  if(!editing)return toast('Hãy lưu thông tin truyện trước, sau đó mới lưu chương AI');
  if(!aiChapterDrafts.length)return toast('Không có chương để lưu');
- if(!confirm('Lưu '+aiChapterDrafts.length+' chương AI vào truyện này? Chương hiện có sẽ được giữ nguyên.'))return;
- const start=editorChapters.reduce((m,c)=>Math.max(m,Number(c.chapter_number)||0),0);
- const rows=aiChapterDrafts.map((c,i)=>{const n=start+i+1,title=$('#aiChapterTitle-'+i)?.value.trim()||c.title||('Chương '+n),content=$('#aiChapterContent-'+i)?.value??c.content??'';return {post_id:editing,chapter_number:n,title:'Chapter '+n+' - '+title,slug:'chapter-'+n+'-'+slugify(title).slice(0,80),content,status:'published',sort_order:editorChapters.length+i,created_by:session.user.id}});
- try{const {data,error}=await db.from('post_chapters').insert(rows).select('*');if(error)throw error;editorChapters=[...editorChapters,...(data||[])];setPostType('chapter');const parentUpdate=await db.from('posts').update({post_type:'post',updated_at:new Date().toISOString()}).eq('id',editing);if(parentUpdate.error)throw parentUpdate.error;window.postDraft.post_type='post';renderChapterManager();toast('Đã lưu và xuất bản '+(data||[]).length+' chương.');aiChapterDrafts=[];$('#chapterAnalysis').innerHTML='<p class="hint">Đã lưu các chương AI. Hãy mở từng chương để rà soát trước khi xuất bản.</p>'}
- catch(e){err(e)}
+ if(!confirm('Lưu '+aiChapterDrafts.length+' chương theo số thứ tự? Chương cùng số sẽ được cập nhật nội dung, chỉ số chương chưa tồn tại mới được thêm.'))return;
+ try{
+  const drafts=aiChapterDrafts.map((c,i)=>({chapter_number:Number(c.chapter_number)||i+1,title:$('#aiChapterTitle-'+i)?.value.trim()||c.title||('Chương '+(i+1)),content:$('#aiChapterContent-'+i)?.value??c.content??''}));
+  const result=await persistChapterDrafts(drafts);
+  const {error}=await db.from('posts').update({post_type:'chapter',updated_at:new Date().toISOString()}).eq('id',editing);
+  if(error)throw error;
+  window.postDraft.post_type='chapter';
+  $('#normalMode')?.classList.remove('active');$('#chapterMode')?.classList.add('active');$('#chapterManager')?.classList.remove('hidden');
+  aiChapterDrafts=[];
+  $('#chapterAnalysis').innerHTML='<p class="hint">Đã lưu chương. Các số chương trùng đã được cập nhật thay vì tạo bản sao mới.</p>';
+  toast('Đã lưu '+result.saved+' chương ('+result.updated+' cập nhật, '+result.created+' mới)');
+ }catch(e){err(e)}
 }
 
 function schedulePostAutosave(){clearTimeout(autoSaveTimer);if(!editing)return;$('#autosaveState').textContent='Có thay đổi chưa lưu';autoSaveTimer=setTimeout(()=>savePost(true),30000)}
 async function savePostKeepEditor(){const ok=await savePost(true);if(ok){$('#autosaveState').textContent='Đã lưu truyện';toast('Đã lưu truyện. Bạn có thể tiếp tục chỉnh sửa chương.')}}
-async function savePost(silent=false){try{if(!can('Admin','Editor','Author'))throw Error('Không có quyền lưu bài viết');let title=$('#pTitle').value.trim(),slug=$('#pSlug').value.trim().toLowerCase(),status=$('#pStatus').value;if(!title)throw Error('Vui lòng nhập tiêu đề');if(!slug||!slugManuallyEdited){slug=slugify(title);$('#pSlug').value=slug}if(!slug)throw Error('Không thể tạo URL từ tiêu đề. Hãy nhập tiêu đề có chữ hoặc số.');if(!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug))throw Error('Slug chỉ gồm chữ thường, số và dấu gạch ngang');if(can('Author')&&!can('Admin','Editor'))status='draft';let slugQuery=db.from('posts').select('id').eq('slug',slug);if(editing)slugQuery=slugQuery.neq('id',editing);const slugCheck=await slugQuery.maybeSingle();if(slugCheck.error)throw slugCheck.error;if(slugCheck.data)throw Error('URL này đã được sử dụng. Hãy đổi slug khác.');let d=window.postDraft;d.translations=d.translations||{};d.translations[lang]={title,content:clean($('#pContent').innerHTML)};let img=$('#pImage').value.trim();if(img&&!safeHttpsUrl(img))throw Error('URL ảnh phải dùng HTTPS');let audioUrl=$('#pAudio')?.value.trim()||'';if(audioUrl&&!validYoutubeUrl(audioUrl))throw Error('Link audio phải là URL HTTPS từ YouTube hoặc youtu.be');let payload={title,slug,category:$('#pCategory').value||null,status,content:clean($('#pContent').innerHTML),lang,post_type:'post',intro_content:$('#pIntro')?.value||'',audio_youtube_url:audioUrl||null,skip_intro:!!$('#pSkipIntro')?.checked,aliases:d.aliases||[],translations:d.translations,image_url:img||null,seo_title:$('#pSeo').value.trim()||null,seo_description:$('#pDesc').value.trim()||null,published_at:status==='published'?($('#pDate').value?new Date($('#pDate').value).toISOString():new Date().toISOString()):null,featured:!!$('#pFeatured')?.checked,scheduled_at:$('#pSchedule')?.value?new Date($('#pSchedule').value).toISOString():null,updated_at:new Date().toISOString(),post_type:window.postDraft?.post_type||'post'};let q=editing?db.from('posts').update(payload).eq('id',editing):db.from('posts').insert({...payload,created_by:session.user.id});let {error}=await q;if(error)throw error;if(!editing){let {data,error:e}=await db.from('posts').select('id').eq('slug',slug).single();if(!e&&data)editing=data.id}if(!silent){closePostEditor();await posts();toast('Đã lưu và xuất bản bài viết lên Supabase')}else $('#autosaveState').textContent='Đã tự lưu '+new Date().toLocaleTimeString('vi-VN');return true}catch(e){if(silent)$('#autosaveState').textContent='Tự lưu thất bại: '+e.message;else err(e);return false}}
-async function trashPost(id){if(!confirm('Chuyển bài viết vào thùng rác?'))return;try{let {error}=await db.from('posts').update({status:'trash'}).eq('id',id);if(error)throw error;await posts()}catch(e){err(e)}}
-async function restorePost(id){try{let {error}=await db.from('posts').update({status:'draft'}).eq('id',id);if(error)throw error;await posts()}catch(e){err(e)}}
+async function savePost(silent=false){try{if(!can('Admin','Editor','Author'))throw Error('Không có quyền lưu bài viết');let title=$('#pTitle').value.trim(),slug=$('#pSlug').value.trim().toLowerCase(),status=$('#pStatus').value;if(!title)throw Error('Vui lòng nhập tiêu đề');if(!slug||!slugManuallyEdited){slug=slugify(title);$('#pSlug').value=slug}if(!slug)throw Error('Không thể tạo URL từ tiêu đề. Hãy nhập tiêu đề có chữ hoặc số.');if(!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug))throw Error('Slug chỉ gồm chữ thường, số và dấu gạch ngang');if(can('Author')&&!can('Admin','Editor'))status='draft';let slugQuery=db.from('posts').select('id').eq('slug',slug);if(editing)slugQuery=slugQuery.neq('id',editing);const slugCheck=await slugQuery.maybeSingle();if(slugCheck.error)throw slugCheck.error;if(slugCheck.data)throw Error('URL này đã được sử dụng. Hãy đổi slug khác.');let d=window.postDraft;d.translations=d.translations||{};d.translations[lang]={title,content:clean($('#pContent').innerHTML)};let img=$('#pImage').value.trim();if(img&&!safeHttpsUrl(img))throw Error('URL ảnh phải dùng HTTPS');let audioUrl=$('#pAudio')?.value.trim()||'';if(audioUrl&&!validYoutubeUrl(audioUrl))throw Error('Link audio phải là URL HTTPS từ YouTube hoặc youtu.be');let payload={title,slug,category:$('#pCategory').value||null,status,content:clean($('#pContent').innerHTML),lang,post_type:'post',intro_content:$('#pIntro')?.value||'',audio_youtube_url:audioUrl||null,skip_intro:!!$('#pSkipIntro')?.checked,aliases:d.aliases||[],translations:d.translations,image_url:img||null,seo_title:$('#pSeo').value.trim()||null,seo_description:$('#pDesc').value.trim()||null,published_at:status==='published'?($('#pDate').value?new Date($('#pDate').value).toISOString():new Date().toISOString()):null,featured:!!$('#pFeatured')?.checked,scheduled_at:$('#pSchedule')?.value?new Date($('#pSchedule').value).toISOString():null,updated_at:new Date().toISOString(),post_type:window.postDraft?.post_type||'post'};let q=editing?db.from('posts').update(payload).eq('id',editing):db.from('posts').insert({...payload,created_by:session.user.id});let {error}=await q;if(error)throw error;if(!editing){let {data,error:e}=await db.from('posts').select('id').eq('slug',slug).single();if(!e&&data)editing=data.id}if(!silent){closePostEditor();invalidatePostCache();await posts();requestAnimationFrame(()=>window.scrollTo({top:postListScrollY,behavior:'instant'}));toast('Đã lưu bài viết lên Supabase')}else $('#autosaveState').textContent='Đã tự lưu '+new Date().toLocaleTimeString('vi-VN');return true}catch(e){if(silent)$('#autosaveState').textContent='Tự lưu thất bại: '+e.message;else err(e);return false}}
+async function trashPost(id){if(!confirm('Chuyển bài viết vào thùng rác?'))return;try{let {error}=await db.from('posts').update({status:'trash'}).eq('id',id);if(error)throw error;invalidatePostCache();await posts()}catch(e){err(e)}}
+async function restorePost(id){try{let {error}=await db.from('posts').update({status:'draft'}).eq('id',id);if(error)throw error;invalidatePostCache();await posts()}catch(e){err(e)}}
 function openReaderPost(id){const p=P.find(x=>x.id===id);if(!p)return;if(p.status!=='published'){previewPost(id);return}const base=(cfg.READER_SITE_URL||'https://storyorange.github.io/Web/').replace(/\/$/,'');window.open(base+'/story.html?slug='+encodeURIComponent(p.slug),'_blank','noopener,noreferrer')}
 function previewPost(id){let p=P.find(x=>x.id===id);if(!p)return;$('#modalBody').innerHTML='<h2>'+esc(p.title)+'</h2><p class="hint">/'+esc(p.slug)+' · '+esc(p.status)+'</p>'+(p.image_url?'<img src="'+esc(p.image_url)+'" style="max-width:100%;max-height:220px">':'')+'<article class="preview-content">'+clean(p.content)+'</article>';$('#modalBox').style.width='min(1000px,95vw)';openModal()}
 async function categories(){
+ const viewAtStart=page;
  if(!can('Admin','Editor'))throw Error('Chỉ Admin và Editor được quản lý danh mục');
  await loadC();
  const rows=C.map(c=>`<tr><td>${esc(c.name)}</td><td>${esc(c.slug)}</td><td>${esc(c.scope)}</td><td><button class="outline smallbtn" onclick="editCat('${c.id}')">Sửa</button> ${can('Admin')?`<button class="danger smallbtn" onclick="delCat('${c.id}')">Xóa</button>`:''}</td></tr>`).join('');
+ if(page!=='categories'||viewAtStart!=='categories')return;
  $('#content').innerHTML=`<div class="row between"><div><h1>Danh mục</h1><p class="sub">Lưu trong Supabase.</p></div><button class="primary" onclick="editCat()">＋ Danh mục mới</button></div><div class="table-wrap"><table><thead><tr><th>TÊN</th><th>SLUG</th><th>PHẠM VI</th><th>HÀNH ĐỘNG</th></tr></thead><tbody>${rows||'<tr><td colspan="4">Chưa có danh mục.</td></tr>'}</tbody></table></div>`;
 }
 function editCat(id){if(!can('Admin','Editor'))return toast('Chỉ Admin và Editor được sửa danh mục');let c=C.find(x=>x.id===id)||{name:'',slug:'',scope:'Global'};$('#modalBody').innerHTML='<h2>Danh mục</h2><label>Tên</label><input id="cName" value="'+esc(c.name)+'"><label>Slug</label><input id="cSlug" value="'+esc(c.slug)+'"><label>Phạm vi</label><select id="cScope"><option>Global</option><option '+(c.scope==='Tenant'?'selected':'')+'>Tenant</option></select><button class="primary" onclick="saveCat(\''+(id||'')+'\')">Lưu</button>';openModal()}
 async function saveCat(id){try{if(!can('Admin','Editor'))throw Error('Không có quyền sửa danh mục');let name=$('#cName').value.trim(),slug=$('#cSlug').value.trim()||name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');if(!name||!slug)return toast('Nhập tên và slug');let q=id?db.from('categories').update({name,slug,scope:$('#cScope').value}).eq('id',id):db.from('categories').insert({name,slug,scope:$('#cScope').value});let {error}=await q;if(error)throw error;closeModal();await render()}catch(e){err(e)}}
 async function delCat(id){if(!confirm('Xóa danh mục?'))return;try{let {error}=await db.from('categories').delete().eq('id',id);if(error)throw error;await render()}catch(e){err(e)}}
-async function media(){let {data,error}=await db.storage.from('cms-media').list('',{limit:100});if(error)throw error;let rows=(data||[]).map(f=>{let u=db.storage.from('cms-media').getPublicUrl(f.name).data.publicUrl;return '<div class="media-item"><img src="'+esc(u)+'"><div>'+esc(f.name)+'</div>'+(can('Admin','Editor')?'<button class="danger smallbtn" onclick="delMedia(\''+esc(f.name)+'\')">Xóa</button>':'')+'</div>'}).join('');$('#content').innerHTML='<div class="row between"><div><h1>Thư viện phương tiện</h1><p class="sub">Supabase Storage · cms-media</p></div>'+(can('Admin','Editor')?'<label class="primary" style="cursor:pointer">＋ Tải ảnh<input id="mediaFile" type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden></label>':'')+'</div><div class="grid media-grid">'+(rows||'<p>Chưa có ảnh.</p>')+'</div>';if($('#mediaFile'))$('#mediaFile').onchange=uploadMedia}
+async function media(){
+ const viewAtStart=page;let {data,error}=await db.storage.from('cms-media').list('',{limit:100});if(error)throw error;let rows=(data||[]).map(f=>{let u=db.storage.from('cms-media').getPublicUrl(f.name).data.publicUrl;return '<div class="media-item"><img src="'+esc(u)+'"><div>'+esc(f.name)+'</div>'+(can('Admin','Editor')?'<button class="danger smallbtn" onclick="delMedia(\''+esc(f.name)+'\')">Xóa</button>':'')+'</div>'}).join('');if(page!=='media'||viewAtStart!=='media')return;$('#content').innerHTML='<div class="row between"><div><h1>Thư viện phương tiện</h1><p class="sub">Supabase Storage · cms-media</p></div>'+(can('Admin','Editor')?'<label class="primary" style="cursor:pointer">＋ Tải ảnh<input id="mediaFile" type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden></label>':'')+'</div><div class="grid media-grid">'+(rows||'<p>Chưa có ảnh.</p>')+'</div>';if($('#mediaFile'))$('#mediaFile').onchange=uploadMedia}
 async function uploadMedia(e){try{for(let f of e.target.files){if(f.size>5*1024*1024||!/^image\/(jpeg|png|webp|gif)$/.test(f.type))throw Error('Chỉ nhận JPG/PNG/WEBP/GIF tối đa 5MB');let path=session.user.id+'-'+crypto.randomUUID()+'-'+f.name.replace(/[^a-zA-Z0-9._-]/g,'_');let {error}=await db.storage.from('cms-media').upload(path,f,{contentType:f.type,upsert:false});if(error)throw error}await render();toast('Đã tải ảnh lên')}catch(e){err(e)}}
 async function delMedia(n){if(!confirm('Xóa ảnh?'))return;try{let {error}=await db.storage.from('cms-media').remove([n]);if(error)throw error;await render()}catch(e){err(e)}}
-async function users(){if(!can('Admin'))throw Error('Chỉ Admin được quản lý vai trò');let {data,error}=await db.from('profiles').select('id,display_name,role,created_at').order('created_at',{ascending:false});if(error)throw error;$('#content').innerHTML='<h1>Người dùng & vai trò</h1><p class="sub">Tạo user trong Supabase Authentication → Users. Trang này chỉ cấp role cho tài khoản đã tồn tại.</p><div class="table-wrap"><table><thead><tr><th>USER ID</th><th>TÊN</th><th>ROLE</th><th>THAO TÁC</th></tr></thead><tbody>'+(data||[]).map(u=>'<tr><td><code>'+esc(u.id)+'</code></td><td>'+esc(u.display_name)+'</td><td><select id="r-'+u.id+'">'+roles.map(r=>'<option '+(u.role===r?'selected':'')+'>'+r+'</option>').join('')+'</select></td><td><button class="primary smallbtn" onclick="setRole(\''+u.id+'\')">Lưu</button></td></tr>').join('')+'</tbody></table></div>'}
+async function users(){
+ const viewAtStart=page;if(!can('Admin'))throw Error('Chỉ Admin được quản lý vai trò');let {data,error}=await db.from('profiles').select('id,display_name,role,created_at').order('created_at',{ascending:false});if(error)throw error;if(page!=='users'||viewAtStart!=='users')return;$('#content').innerHTML='<h1>Người dùng & vai trò</h1><p class="sub">Tạo user trong Supabase Authentication → Users. Trang này chỉ cấp role cho tài khoản đã tồn tại.</p><div class="table-wrap"><table><thead><tr><th>USER ID</th><th>TÊN</th><th>ROLE</th><th>THAO TÁC</th></tr></thead><tbody>'+(data||[]).map(u=>'<tr><td><code>'+esc(u.id)+'</code></td><td>'+esc(u.display_name)+'</td><td><select id="r-'+u.id+'">'+roles.map(r=>'<option '+(u.role===r?'selected':'')+'>'+r+'</option>').join('')+'</select></td><td><button class="primary smallbtn" onclick="setRole(\''+u.id+'\')">Lưu</button></td></tr>').join('')+'</tbody></table></div>'}
 async function setRole(id){if(!can('Admin'))return;let role=$('#r-'+id).value;if(id===session.user.id&&role!=='Admin')return toast('Không tự hạ quyền Admin hiện tại');try{let {error}=await db.from('profiles').update({role}).eq('id',id);if(error)throw error;toast('Đã cập nhật role');await users()}catch(e){err(e)}}
 async function ads(){
+ const viewAtStart=page;
  if(!can('Admin'))throw Error('Chỉ Admin được quản lý quảng cáo');
  const {data,error}=await db.from('ad_slots').select('*').order('slot_key');if(error)throw error;
  const slots=data||[];
+ if(page!=='ads'||viewAtStart!=='ads')return;
  $('#content').innerHTML='<h1>Quản lý quảng cáo</h1><p class="sub">Cấu hình mã quảng cáo cho website người đọc. Chỉ Admin được thay đổi mã nhúng.</p><div class="panel"><p><b>Lưu ý:</b> Mã hiện được lưu trong Supabase để quản lý. Website đọc truyện hiện chưa nạp hoặc thực thi trường ad_code; không coi đây là vị trí quảng cáo đã triển khai. Chỉ bật tích hợp sau khi bổ sung bộ nạp an toàn ở Web.</p></div>'+slots.map(a=>'<div class="form-card" style="max-width:1000px;margin:16px 0"><div class="row between"><h3>'+esc(a.label)+'</h3><label><input type="checkbox" id="adEnabled-'+a.slot_key+'" '+(a.enabled?'checked':'')+'> Bật vị trí này</label></div><label>Tên vị trí</label><input id="adLabel-'+a.slot_key+'" value="'+esc(a.label)+'"><label>Chiều cao khung (px)</label><input type="number" min="50" max="1200" id="adHeight-'+a.slot_key+'" value="'+Number(a.height_px||120)+'"><label>Mã quảng cáo HTML / JavaScript</label><textarea id="adCode-'+a.slot_key+'" rows="7" spellcheck="false" style="width:100%;font-family:monospace">'+esc(a.ad_code||'')+'</textarea><p class="hint">Hiện chỉ lưu cấu hình. Mã chưa được thực thi trên website đọc truyện.</p><button class="primary" onclick="saveAdSlot(\''+a.slot_key+'\')">Lưu vị trí quảng cáo</button></div>').join('');
 }
 async function saveAdSlot(key){
@@ -342,7 +402,8 @@ async function saveAdSlot(key){
  if(!label)return toast('Nhập tên vị trí quảng cáo');if(!Number.isInteger(height)||height<50||height>1200)return toast('Chiều cao phải từ 50 đến 1200 px');
  const {error}=await db.from('ad_slots').update({label,height_px:height,ad_code,enabled,updated_at:new Date().toISOString()}).eq('slot_key',key);if(error)return err(error);toast('Đã lưu vị trí quảng cáo');
 }
-async function settings(){if(!can('Admin'))throw Error('Chỉ Admin');let {data,error}=await db.from('cms_settings').select('settings').eq('id',1).maybeSingle();if(error)throw error;S=data?.settings||{};$('#content').innerHTML='<h1>Cài đặt chung</h1><div class="form-card" style="max-width:800px"><label>Chế độ quảng cáo</label><input id="sAds" value="'+esc(S.ads||'')+'"><label>Ẩn quảng cáo ở quốc gia</label><input id="sCountries" value="'+esc(S.hiddenCountries||'')+'"><label>Analytics ID</label><input id="sAnalytics" value="'+esc(S.analytics||'')+'"><label>Favicon URL</label><input id="sFavicon" value="'+esc(S.favicon||'')+'"><button class="primary" style="margin-top:18px" onclick="saveSettings()">Lưu</button></div>'}
+async function settings(){
+ const viewAtStart=page;if(!can('Admin'))throw Error('Chỉ Admin');let {data,error}=await db.from('cms_settings').select('settings').eq('id',1).maybeSingle();if(error)throw error;S=data?.settings||{};if(page!=='settings'||viewAtStart!=='settings')return;$('#content').innerHTML='<h1>Cài đặt chung</h1><div class="form-card" style="max-width:800px"><label>Chế độ quảng cáo</label><input id="sAds" value="'+esc(S.ads||'')+'"><label>Ẩn quảng cáo ở quốc gia</label><input id="sCountries" value="'+esc(S.hiddenCountries||'')+'"><label>Analytics ID</label><input id="sAnalytics" value="'+esc(S.analytics||'')+'"><label>Favicon URL</label><input id="sFavicon" value="'+esc(S.favicon||'')+'"><button class="primary" style="margin-top:18px" onclick="saveSettings()">Lưu</button></div>'}
 async function saveSettings(){try{let settings={...S,ads:$('#sAds').value,hiddenCountries:$('#sCountries').value,analytics:$('#sAnalytics').value,favicon:$('#sFavicon').value};let {error}=await db.from('cms_settings').upsert({id:1,settings,updated_at:new Date().toISOString()});if(error)throw error;toast('Đã lưu Supabase')}catch(e){err(e)}}
 function password(){$('#content').innerHTML='<h1>Đổi mật khẩu</h1><div class="form-card" style="max-width:550px"><label>Mật khẩu mới</label><input id="newPass" type="password"><label>Xác nhận</label><input id="confirmPass" type="password"><button class="primary" style="margin-top:18px" onclick="changePass()">Cập nhật</button></div>'}
 async function changePass(){let a=$('#newPass').value,b=$('#confirmPass').value;if(a.length<8)return toast('Tối thiểu 8 ký tự');if(a!==b)return toast('Mật khẩu không khớp');try{let {error}=await db.auth.updateUser({password:a});if(error)throw error;toast('Đã đổi mật khẩu')}catch(e){err(e)}}
