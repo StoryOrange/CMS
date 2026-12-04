@@ -60,36 +60,16 @@ async function copyPostUrl(id){
  const p=P.find(x=>x.id===id);
  if(!p)return;
  if(p.status!=='published')return toast('Bài viết chưa xuất bản nên chưa có URL công khai');
- const base=String(cfg.READER_SITE_URL||'https://storyorange.github.io/Web/').replace(/\/+$/,'');
+ const base=String(cfg.READER_SITE_URL||'https://storyorange.github.io/Web/').replace(/\\/+$/,'');
  const slug=String(p.slug||'').trim();
  if(!slug)return toast('Bài viết chưa có slug');
- let routeSlug=slug;
- if(routeSlug.length>180){let hash=2166136261;for(let i=0;i<routeSlug.length;i++){hash^=routeSlug.charCodeAt(i);hash=Math.imul(hash,16777619)}routeSlug=routeSlug.slice(0,160)+'-'+(hash>>>0).toString(36)}
- const url=base+'/s/'+encodeURIComponent(routeSlug)+'/';
- const endpoint=String(cfg.SUPABASE_URL||'').replace(/\/+$/,'')+'/functions/v1/story-share?slug='+encodeURIComponent(slug)+'&check=1';
- toast('Đang kiểm tra trang chia sẻ và ảnh bìa…');
- try{
-  const deadline=Date.now()+6*60*1000;
-  let ready=false,lastStatus=0;
-  while(Date.now()<deadline){
-   const response=await fetch(endpoint+'&t='+Date.now(),{method:'GET',cache:'no-store',headers:{'Accept':'application/json'}});
-   if(!response.ok)throw new Error('Không kiểm tra được trạng thái trang chia sẻ ('+response.status+')');
-   const state=await response.json();
-   ready=!!state.ready;lastStatus=state.status||0;
-   if(ready)break;
-   await new Promise(resolve=>setTimeout(resolve,10000));
-  }
-  if(!ready)return toast('Trang chia sẻ chưa được tạo. Chưa sao chép link để tránh lỗi 404. Hãy thử lại sau ít phút.');
-  let copied=false;
-  try{if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(url);copied=true}}catch(e){}
-  if(!copied){
-   const input=document.createElement('textarea');input.value=url;input.setAttribute('readonly','');input.style.position='fixed';input.style.opacity='0';document.body.appendChild(input);input.select();copied=document.execCommand('copy');input.remove();
-  }
-  toast(copied?'Đã sao chép URL — trang truyện và ảnh bìa đã sẵn sàng':'Trang đã sẵn sàng nhưng không thể tự sao chép. Hãy thử lại');
- }catch(error){
-  console.error('copyPostUrl:',error);
-  toast('Không kiểm tra được trang chia sẻ. Chưa sao chép link để tránh lỗi 404.');
+ const url=base+'/story.html?slug='+encodeURIComponent(slug);
+ let copied=false;
+ try{if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(url);copied=true}}catch(e){}
+ if(!copied){
+  const input=document.createElement('textarea');input.value=url;input.setAttribute('readonly','');input.style.position='fixed';input.style.opacity='0';document.body.appendChild(input);input.select();copied=document.execCommand('copy');input.remove();
  }
+ toast(copied?'Đã sao chép URL truyện — mở thẳng trang đọc':'Không thể tự sao chép. Hãy thử lại');
 }
 let postMode='active',editing=null,lang='EN',autoSaveTimer=null,slugManuallyEdited=false,postPage=0;const postPageSize=25;
 async function posts(){
