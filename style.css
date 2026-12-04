@@ -114,3 +114,8 @@ img{max-width:100%}
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 }
+
+/* Post list pagination */
+.pagination{display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap;margin:18px 0 6px;padding:10px 0}
+.pagination .hint{min-width:110px;text-align:center}
+.pagination button:disabled{opacity:.4;cursor:not-allowed}
