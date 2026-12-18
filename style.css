@@ -131,7 +131,7 @@ img{max-width:100%}
 
 /* Final CMS responsive pass: align editor overlay with the collapsed navigation rail. */
 @media(max-width:900px){
- .modal:has(.post-editor-modal){left:68px;inset-right:0;}
+  .modal:has(.post-editor-modal){left:68px;right:0;}
  .modal:has(.post-editor-modal) .modal-box{width:100%!important;max-width:none!important;}
  .post-editor-layout{grid-template-columns:minmax(0,1fr);}
  .post-editor-side{grid-template-columns:repeat(2,minmax(0,1fr));}
