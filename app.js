@@ -110,7 +110,7 @@ async function copyPostUrl(id){
  const base=baseRaw.endsWith('/')?baseRaw.slice(0,-1):baseRaw;
  const slug=String(p.slug||'').trim();
  if(!slug)return toast('Bài viết chưa có slug');
- const url=base+'/story.html?slug='+encodeURIComponent(slug);
+ const url=base+'/s/'+encodeURIComponent(slug)+'/';
  let copied=false;
  try{if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(url);copied=true}}catch(e){}
  if(!copied){
